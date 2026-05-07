@@ -139,6 +139,23 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 // ════════════════════════════════════════════════════════════════
 
+app.UseExceptionHandler(errorApp =>
+{
+    errorApp.Run(async context =>
+    {
+        var feature = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>();
+        app.Logger.LogError(feature?.Error, "Erro não tratado na requisição.");
+
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            sucesso = false,
+            mensagem = feature?.Error.Message ?? "Erro interno no servidor."
+        });
+    });
+});
+
 // ── Pipeline de requisições ──────────────────────────────────────
 if (app.Environment.IsDevelopment())
 {
@@ -158,6 +175,12 @@ app.UseCors("FrontEnd");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapGet("/api/health/db", async (AppDbContext db) =>
+{
+    var canConnect = await db.Database.CanConnectAsync();
+    var provider = db.Database.ProviderName;
+    return Results.Ok(new { sucesso = true, provider, canConnect });
+});
 
 // Redireciona qualquer rota não encontrada para o index.html
 // (necessário para o front-end funcionar com rotas client-side)

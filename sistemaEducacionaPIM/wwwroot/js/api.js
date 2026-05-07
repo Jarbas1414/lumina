@@ -38,7 +38,8 @@ async function api(method, endpoint, body = null) {
 
   try {
     const res  = await fetch(`${API_BASE}${endpoint}`, config);
-    const data = await res.json();
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : {};
 
     if (res.status === 401) {
       const naLoginPage = window.location.pathname === '/' ||
