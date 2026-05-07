@@ -18,13 +18,14 @@ var builder = WebApplication.CreateBuilder(args);
 // Registra o DbContext. Localmente usa SQL Server; no Render usa PostgreSQL
 // via DATABASE_URL ou ConnectionStrings__DefaultConnection.
 var databaseUrl = builder.Configuration["DATABASE_URL"];
-var connectionString = !string.IsNullOrWhiteSpace(databaseUrl)
-    ? ConvertPostgresUrlToConnectionString(databaseUrl)
+var configuredConnectionString = !string.IsNullOrWhiteSpace(databaseUrl)
+    ? databaseUrl
     : builder.Configuration.GetConnectionString("DefaultConnection");
+var connectionString = NormalizeConnectionString(configuredConnectionString);
 
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
-    if (!string.IsNullOrWhiteSpace(databaseUrl) || IsPostgresConnectionString(connectionString))
+    if (IsPostgresConnectionString(connectionString))
     {
         options.UseNpgsql(connectionString, sql => sql.EnableRetryOnFailure(3));
         return;
@@ -223,6 +224,20 @@ static bool IsPostgresConnectionString(string? connectionString)
         && (connectionString.Contains("Host=", StringComparison.OrdinalIgnoreCase)
             || connectionString.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase)
             || connectionString.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase));
+}
+
+static string? NormalizeConnectionString(string? connectionString)
+{
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return connectionString;
+    }
+
+    connectionString = connectionString.Trim();
+    return connectionString.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase)
+        || connectionString.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase)
+            ? ConvertPostgresUrlToConnectionString(connectionString)
+            : connectionString;
 }
 
 static string ConvertPostgresUrlToConnectionString(string databaseUrl)
