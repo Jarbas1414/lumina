@@ -3,7 +3,7 @@
    Toda chamada HTTP passa por aqui. Centraliza token, erros, etc.
 ================================================================ */
 
-const API_BASE = 'http://localhost:5000/api';
+const API_BASE = '/api';
 
 // ── Token JWT ──────────────────────────────────────────────────
 const Auth = {
