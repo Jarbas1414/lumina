@@ -15,13 +15,26 @@ using SistemaEducacional.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 // ── 1. Banco de Dados ────────────────────────────────────────────
-// Registra o DbContext com a string de conexão do appsettings.json
+// Registra o DbContext. Localmente usa SQL Server; no Render usa PostgreSQL
+// via DATABASE_URL ou ConnectionStrings__DefaultConnection.
+var databaseUrl = builder.Configuration["DATABASE_URL"];
+var connectionString = !string.IsNullOrWhiteSpace(databaseUrl)
+    ? ConvertPostgresUrlToConnectionString(databaseUrl)
+    : builder.Configuration.GetConnectionString("DefaultConnection");
+
 builder.Services.AddDbContext<AppDbContext>(options =>
+{
+    if (!string.IsNullOrWhiteSpace(databaseUrl) || IsPostgresConnectionString(connectionString))
+    {
+        options.UseNpgsql(connectionString, sql => sql.EnableRetryOnFailure(3));
+        return;
+    }
+
     options.UseSqlServer(
-        builder.Configuration.GetConnectionString("DefaultConnection"),
+        connectionString,
         sql => sql.EnableRetryOnFailure(3)  // tenta 3x em caso de queda temporária
-    )
-);
+    );
+});
 
 // ── 2. Autenticação JWT ──────────────────────────────────────────
 // JWT = JSON Web Token. Após o login, o servidor devolve um token
@@ -153,18 +166,22 @@ app.MapFallbackToFile("index.html");
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.EnsureCreated();
 
     // Adiciona coluna Status caso o banco já exista sem ela
-    db.Database.ExecuteSqlRaw(@"
-        IF NOT EXISTS (
-            SELECT 1 FROM sys.columns
-            WHERE object_id = OBJECT_ID(N'Usuarios') AND name = N'Status'
-        )
-        BEGIN
-            ALTER TABLE Usuarios
-            ADD Status nvarchar(20) NOT NULL DEFAULT 'Ativo';
-        END
-    ");
+    if (db.Database.IsSqlServer())
+    {
+        db.Database.ExecuteSqlRaw(@"
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id = OBJECT_ID(N'Usuarios') AND name = N'Status'
+            )
+            BEGIN
+                ALTER TABLE Usuarios
+                ADD Status nvarchar(20) NOT NULL DEFAULT 'Ativo';
+            END
+        ");
+    }
 
     var adminCpf    = app.Configuration["Admin:Cpf"]!;
     var adminSenha  = app.Configuration["Admin:SenhaInicial"]!;
@@ -199,3 +216,29 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+static bool IsPostgresConnectionString(string? connectionString)
+{
+    return !string.IsNullOrWhiteSpace(connectionString)
+        && (connectionString.Contains("Host=", StringComparison.OrdinalIgnoreCase)
+            || connectionString.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase)
+            || connectionString.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase));
+}
+
+static string ConvertPostgresUrlToConnectionString(string databaseUrl)
+{
+    if (!databaseUrl.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase)
+        && !databaseUrl.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+    {
+        return databaseUrl;
+    }
+
+    var uri = new Uri(databaseUrl);
+    var userInfo = uri.UserInfo.Split(':', 2);
+    var username = Uri.UnescapeDataString(userInfo[0]);
+    var password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "";
+    var database = uri.AbsolutePath.TrimStart('/');
+
+    var port = uri.Port > 0 ? $"Port={uri.Port};" : "";
+    return $"Host={uri.Host};{port}Database={database};Username={username};Password={password};SSL Mode=Require;Trust Server Certificate=true";
+}
