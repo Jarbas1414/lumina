@@ -164,56 +164,63 @@ app.MapControllers();
 app.MapFallbackToFile("index.html");
 
 // ── Seed: garante coluna Status, admin ativo e hash correto ──────
-using (var scope = app.Services.CreateScope())
+try
 {
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.EnsureCreated();
-
-    // Adiciona coluna Status caso o banco já exista sem ela
-    if (db.Database.IsSqlServer())
+    using (var scope = app.Services.CreateScope())
     {
-        db.Database.ExecuteSqlRaw(@"
-            IF NOT EXISTS (
-                SELECT 1 FROM sys.columns
-                WHERE object_id = OBJECT_ID(N'Usuarios') AND name = N'Status'
-            )
-            BEGIN
-                ALTER TABLE Usuarios
-                ADD Status nvarchar(20) NOT NULL DEFAULT 'Ativo';
-            END
-        ");
-    }
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.EnsureCreated();
 
-    var adminCpf    = app.Configuration["Admin:Cpf"]!;
-    var adminSenha  = app.Configuration["Admin:SenhaInicial"]!;
-    var adminEmail  = app.Configuration["Admin:Email"]!;
-    var adminChave  = app.Configuration["Admin:PalavraChave"]!;
-
-    var admin = db.Usuarios.FirstOrDefault(u => u.Cpf == adminCpf);
-
-    if (admin == null)
-    {
-        db.Usuarios.Add(new SistemaEducacional.Models.Usuario
+        // Adiciona coluna Status caso o banco já exista sem ela
+        if (db.Database.IsSqlServer())
         {
-            Cpf          = adminCpf,
-            Nome         = "Administrador",
-            Email        = adminEmail,
-            SenhaHash    = BCrypt.Net.BCrypt.HashPassword(adminSenha),
-            Perfil       = "Secretaria",
-            PalavraChave = adminChave,
-            Status       = "Ativo"
-        });
-        db.SaveChanges();
-    }
-    else
-    {
-        if (!BCrypt.Net.BCrypt.Verify(adminSenha, admin.SenhaHash))
-            admin.SenhaHash = BCrypt.Net.BCrypt.HashPassword(adminSenha);
+            db.Database.ExecuteSqlRaw(@"
+                IF NOT EXISTS (
+                    SELECT 1 FROM sys.columns
+                    WHERE object_id = OBJECT_ID(N'Usuarios') AND name = N'Status'
+                )
+                BEGIN
+                    ALTER TABLE Usuarios
+                    ADD Status nvarchar(20) NOT NULL DEFAULT 'Ativo';
+                END
+            ");
+        }
 
-        // Garante que o admin nunca fique pendente
-        admin.Status = "Ativo";
-        db.SaveChanges();
+        var adminCpf    = app.Configuration["Admin:Cpf"]!;
+        var adminSenha  = app.Configuration["Admin:SenhaInicial"]!;
+        var adminEmail  = app.Configuration["Admin:Email"]!;
+        var adminChave  = app.Configuration["Admin:PalavraChave"]!;
+
+        var admin = db.Usuarios.FirstOrDefault(u => u.Cpf == adminCpf);
+
+        if (admin == null)
+        {
+            db.Usuarios.Add(new SistemaEducacional.Models.Usuario
+            {
+                Cpf          = adminCpf,
+                Nome         = "Administrador",
+                Email        = adminEmail,
+                SenhaHash    = BCrypt.Net.BCrypt.HashPassword(adminSenha),
+                Perfil       = "Secretaria",
+                PalavraChave = adminChave,
+                Status       = "Ativo"
+            });
+            db.SaveChanges();
+        }
+        else
+        {
+            if (!BCrypt.Net.BCrypt.Verify(adminSenha, admin.SenhaHash))
+                admin.SenhaHash = BCrypt.Net.BCrypt.HashPassword(adminSenha);
+
+            // Garante que o admin nunca fique pendente
+            admin.Status = "Ativo";
+            db.SaveChanges();
+        }
     }
+}
+catch (Exception ex)
+{
+    app.Logger.LogError(ex, "Falha ao inicializar o banco de dados.");
 }
 
 app.Run();
